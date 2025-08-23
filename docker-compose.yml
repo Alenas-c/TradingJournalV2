@@ -1,0 +1,115 @@
+services:
+  db:
+    image: postgres:15
+    container_name: trading_journal_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: trading_journal
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - trading_journal_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: trading_journal_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - trading_journal_network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: trading_journal_backend
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@db:5432/trading_journal
+      - REDIS_URL=redis://redis:6379/0
+      - SECRET_KEY=your-super-secret-jwt-key-change-this-in-production
+      - MYFXBOOK_API_BASE=https://www.myfxbook.com/api
+      - ENVIRONMENT=production
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - ./backend:/app
+      - uploads_data:/app/uploads
+    networks:
+      - trading_journal_network
+
+  celery:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: trading_journal_celery
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@db:5432/trading_journal
+      - REDIS_URL=redis://redis:6379/0
+      - SECRET_KEY=your-super-secret-jwt-key-change-this-in-production
+      - MYFXBOOK_API_BASE=https://www.myfxbook.com/api
+      - ENVIRONMENT=production
+    command: celery -A celery_app worker --loglevel=info
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - ./backend:/app
+    networks:
+      - trading_journal_network
+
+  celery-beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: trading_journal_celery_beat
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@db:5432/trading_journal
+      - REDIS_URL=redis://redis:6379/0
+      - SECRET_KEY=your-super-secret-jwt-key-change-this-in-production
+      - MYFXBOOK_API_BASE=https://www.myfxbook.com/api
+      - ENVIRONMENT=production
+    command: celery -A celery_app beat --loglevel=info
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - ./backend:/app
+    networks:
+      - trading_journal_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: trading_journal_frontend
+    restart: unless-stopped
+    environment:
+      - VITE_API_URL=http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - trading_journal_network
+
+volumes:
+  postgres_data:
+  redis_data:
+  uploads_data:
+
+networks:
+  trading_journal_network:
+    driver: bridge
